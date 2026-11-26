@@ -4,7 +4,7 @@ How do age, gender and economic conditions shape what Americans buy for Valentin
 
 An exploratory data visualisation project in R, using National Retail Federation survey data published through [TidyTuesday](https://github.com/rfordatascience/tidytuesday/blob/master/data/2024/2024-02-13/readme.md).
 
-**[View the full interactive report →](https://USERNAME.github.io/valentines-day-spending/)**
+**[View the full interactive report →](https://gooblyy.github.io/valentines-spending-analysis/)**
 
 
 ---
@@ -36,7 +36,7 @@ An exploratory data visualisation project in R, using National Retail Federation
 - Age and gender data are single-snapshot percentages of respondents buying each gift, not spending amounts, and cannot be broken down by year.
 - The data is aggregated survey results, so it supports descriptive comparisons, not individual-level or causal analysis.
 
-## Running it
+## Dependencies
 
 Open `index.Rmd` in RStudio and knit it. The data (three small CSVs from TidyTuesday) is included in `data/`.
 
