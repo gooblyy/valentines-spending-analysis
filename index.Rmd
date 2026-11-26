@@ -1,0 +1,448 @@
+---
+title: "Valentine's Day Consumption 💌"
+date: "November 2024"
+output: 
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: 
+      collapsed: true
+      smooth_scroll: true
+    toc_depth: 3 
+    code_folding: hide
+
+---
+<style>
+.tocify-item{
+  background-color: #FFEBF3;
+}
+
+#TOC{
+  color:#A63247;
+  font-size:16px;
+  border-color:#A63247;
+}
+body {
+    text-align:justify;
+    line-height: 1.6;
+    font-size: 16px;
+}
+
+
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, include = TRUE,
+                      fig.align = "center",  out.width = "100%")
+library(stringr)
+library(readr)
+library(readxl)
+library(lubridate)
+library(tidyverse)
+library(knitr)
+library(plotly)
+library(ggrepel)
+library(ggtext)
+library(kableExtra)
+library(gganimate)
+library(ggridges)
+library(DT)
+library(gifski)
+```
+# **Introduction**
+
+This project aims to explore the Valentine's Day Consumption dataset from TidyTuesday. This dataset is a collection of survey responses about consumer expenditure in the United States when it comes to celebrating Valentine's Day. This data was collected by the National Retail Federation in the United States, and it provides data from the year 2010 to 2022.
+
+There are 3 csv files that are provided, namely `Historical Spending`, `Gifts_Age` and `Gifts_Gender`. All 3 datasets contain columns which are the methods in which consumers spend on to celebrate Valentine's Day, such as Candy, Flowers, Evening Out etc.
+
+`Historical Spending` contains the years from 2010-2022, as well as the percentage of people celebrating Valentine's Day that year, and the average amount in dollars spent on a celebration method.
+`Gifts_Age` and `Gifts_Gender` contain, for each age group and gender respectively, the percentage of people who spend money celebrating Valentine's Day, and the percentage of respondents who buy each type of gift. These two tables measure **how many people buy** each gift, not **how much** they spend on it.
+
+The overarching question we are interested in is:
+<br>
+
+<style>
+div.pink { background-color:#FFEBF3; border-radius: 10px; padding: 15px 20px 7px 20px; text-align: center; color: #A63247;font-size:17px;}
+</style>
+<div class = "pink">
+
+**"How do consumer demographics and preferences influence Valentine's Day Spending trends?"**
+
+</div>
+<br>
+We wanted to understand the relationship between the methods of celebration and demographics, as well as observe potential trends over time, which could be useful information to help retail companies understand consumers' behaviour better, so as to provide more targeted products and services, maximising profits whilst tending to the needs and preferences of consumers.
+
+
+# **Data Cleaning and Summary**
+
+## *Loading Datasets*
+
+Firstly, we load the datasets (copies of the [TidyTuesday files](https://github.com/rfordatascience/tidytuesday/tree/master/data/2024/2024-02-13) are stored in `data/`) and verify that there are no missing values.
+```{r}
+historical_spending = read_csv('data/historical_spending.csv')
+gifts_age = read_csv('data/gifts_age.csv')
+gifts_gender = read_csv('data/gifts_gender.csv')
+```
+
+```{r}
+sum(is.na(historical_spending))
+sum(is.na(gifts_age))
+sum(is.na(gifts_gender))
+```
+
+
+## *Cleaning the Data*
+
+All 3 tables store each gift type (`Candy` to `GiftCards`) as a separate column. To follow tidy data principles (one observation per row, one variable per column), we use `pivot_longer` to collapse these into a single `Gift_Type` column, and name each value column after what it actually measures: a dollar amount in `Historical Spending`, and a percentage of respondents in `Gifts_Age` and `Gifts_Gender`. We also give the gift types readable labels for plotting.
+
+We keep the three tables **separate** rather than joining them. They share gift types, but they describe different dimensions of different survey breakdowns (year, age group, gender). Joining them on `Gift_Type` alone would pair every year with every age group and gender (a many-to-many join), producing rows that do not correspond to any real observation.
+
+```{r}
+gift_labels = c(Jewelry = "Jewelry", EveningOut = "Evening Out", Clothing = "Clothing",
+                Flowers = "Flowers", Candy = "Candy", GiftCards = "Gift Cards",
+                GreetingCards = "Greeting Cards")
+
+hs_clean = historical_spending %>%
+  pivot_longer(`Candy`:`GiftCards`, names_to = "Gift_Type", values_to = "Avg_Amt")
+
+gg_clean = gifts_gender %>%
+  pivot_longer(`Candy`:`GiftCards`, names_to = "Gift_Type", values_to = "Pct_Buying") %>%
+  rename("Pct_Spending_Celebrating" = "SpendingCelebrating")
+
+ga_clean = gifts_age %>%
+  pivot_longer(`Candy`:`GiftCards`, names_to = "Gift_Type", values_to = "Pct_Buying") %>%
+  rename("Pct_Spending_Celebrating" = "SpendingCelebrating")
+```
+
+### Cleaned tables {.tabset}
+
+#### Historical spending
+```{r}
+datatable(hs_clean, rownames = FALSE, filter = "top", options = list(pageLength = 5, scrollX = TRUE))
+```
+
+#### By age
+```{r}
+datatable(ga_clean, rownames = FALSE, filter = "top", options = list(pageLength = 5, scrollX = TRUE))
+```
+
+#### By gender
+```{r}
+datatable(gg_clean, rownames = FALSE, filter = "top", options = list(pageLength = 5, scrollX = TRUE))
+```
+
+### Legend
+
+- PercentCelebrating: Percentage of people celebrating Valentine's Day in a given year
+
+- PerPerson: Average total amount spent per person in a given year ($)
+
+- Avg_Amt: Average amount spent per person on each gift type in a given year ($)
+
+- Pct_Spending_Celebrating: Percentage of respondents in each age group or gender who spend money celebrating Valentine's Day
+
+- Pct_Buying: Percentage of respondents in each age group or gender who buy each gift type
+
+
+## *Summary Statistics*
+
+<h3 style="color:#C71585;">Summary 1</h3>
+
+summary1 gives the average amount spent per person on each gift type across 2010–2022, in descending order. On average, people spend the **most** on Jewelry ($32.55) and the least on Greeting Cards ($7.68).
+``` {r}
+summary1 <- hs_clean %>%
+  group_by(Gift_Type) %>%
+  summarise(
+    Mean_Spending_Amt = round(mean(Avg_Amt, na.rm = TRUE),2)
+  ) %>%
+  arrange(desc(Mean_Spending_Amt)) 
+kable(summary1) %>%
+  kable_styling(bootstrap_options = c("hover", "condensed", "responsive","bordered"),
+                full_width = T, 
+                position = "center") %>%
+  row_spec(0, bold = TRUE) %>%  
+  row_spec(seq(1, nrow(summary1), 2), background = "#FFC0CB") %>%  
+  row_spec(seq(2, nrow(summary1), 2), background = "#FFFFFF")
+```
+
+<h3 style="color:#C71585;">Summary 2</h3>
+
+summary2 gives, for each age group, the mean and median percentage of respondents buying a gift, taken across the 7 gift types. By the **mean**, **18 to 24 year olds** are the most likely to buy gifts (40.4%), but by the **median**, **25 to 34 year olds** are slightly ahead (34% vs 33%). Each group has only 7 values (one per gift type), so this gap reflects how purchases are spread across gift types rather than outliers: the 18–24 mean is pulled up by two very popular categories, Candy (70%) and Flowers (50%), while the medians of the two groups are essentially tied. Both measures decline steadily from the youngest to the oldest group.
+
+```{r}
+summary2 <- ga_clean %>%
+  group_by(Age) %>%
+  summarise(
+    Mean_Pct_Buying = round(mean(Pct_Buying, na.rm = TRUE),2),
+    Median_Pct_Buying = round(median(Pct_Buying, na.rm = TRUE),2)
+  ) %>%
+  arrange(Age)
+kable(summary2) %>%
+  kable_styling(bootstrap_options = c("hover", "condensed", "responsive","bordered"),
+                full_width = T, 
+                position = "center") %>%
+  row_spec(0, bold = TRUE) %>%  
+  row_spec(seq(1, nrow(summary2), 2), background = "#FFC0CB") %>%  
+  row_spec(seq(2, nrow(summary2), 2), background = "#FFFFFF")
+```
+
+<h3 style="color:#C71585;">Summary 3</h3>
+
+summary3 gives the mean and median percentage of respondents buying a gift for each gender. Both measures are higher for men, meaning that across gift types, men are **more likely to buy** a gift (this data does not tell us how much each gender spends). The gap is driven almost entirely by two categories: Flowers (56% of men vs 19% of women) and Jewelry (30% vs 14%). Women are more likely than men to buy Candy, Greeting Cards, Clothing and Gift Cards.
+
+```{r}
+summary3 <- gg_clean %>%
+  group_by(Gender) %>%
+  summarise(
+    Mean_Pct_Buying = round(mean(Pct_Buying, na.rm = TRUE),2),
+    Median_Pct_Buying = round(median(Pct_Buying, na.rm = TRUE),2)
+  ) %>%
+  arrange(Gender)
+kable(summary3) %>%
+  kable_styling(bootstrap_options = c("hover", "condensed", "responsive","bordered"),
+                full_width = T, 
+                position = "center") %>%
+  row_spec(0, bold = TRUE) %>%  
+  row_spec(seq(1, nrow(summary3), 2), background = "#FFC0CB") %>%  
+  row_spec(seq(2, nrow(summary3), 2), background = "#FFFFFF")
+```
+
+# **Visualisation**
+
+## *1. Valentine's Day Spending by Category* {.tabset}
+<a id="spending-by-category-plot"></a>
+To show the most popular gifts by average spending, we plot a bar graph to visualise clearly which gift is the most popular. A bar graph is chosen as the type of gifts is a discrete variable. Additionally, we arrange the gifts in ascending order with respect to how much is spent on them on average, allowing people to naturally follow and compare the average expenditure on the gift types. To make it clearer visually, a gradient is used to colour the bars, with the gift type with the highest expenditure having the deepest colour while the gift type with the lowest expenditure has the lightest colour. Additionally, a grey dotted line is added on top of the Clothing bar, along with an arrow showing the difference in spending between the "Evening Out" and "Clothing" category, to highlight the stark difference in the average amount spent on the top two categories compared to the rest. (Go to [1. Valentine's Day Spending by Category](#spending-by-category) for analysis of the plot)
+
+### Fixed Bar Graph
+```{r}
+summary1$Gift_Type <- reorder(summary1$Gift_Type, summary1$Mean_Spending_Amt)
+
+plot_1 <- ggplot(summary1, aes(x = Gift_Type, y = Mean_Spending_Amt, fill = Mean_Spending_Amt)) +  
+  geom_bar(stat = "identity") +
+  scale_fill_gradient(low = "#FFE6F2", high = "#B3005E", name = "Mean Spending Amount") +  
+  labs(
+    title = "Valentine's Day Spending by Category",
+    x = "Gift Type",
+    y = "Mean Spending Amount ($)"
+  ) +
+  scale_x_discrete(labels = c(
+    "Jewelry" = "Jewelry", 
+    "EveningOut" = "Evening Out", 
+    "Clothing" = "Clothing", 
+    "Flowers" = "Flowers", 
+    "Candy" = "Candy", 
+    "GiftCards" = "Gift Cards", 
+    "GreetingCards" = "Greeting Cards"
+  )) +
+  geom_text(aes(label = Mean_Spending_Amt, y = Mean_Spending_Amt + 1), size = 4) + 
+  geom_text(aes(label = "♥", y = Mean_Spending_Amt + 1),   
+            position = position_dodge(width = 2.0), 
+            vjust = 1.6,
+            size = 15,
+            color = "white") + 
+  annotate("segment", x = 5.4, xend = 5.4, y = 14.96, yend = 27.3, 
+           colour = "pink2", size = 2, alpha = 0.6, arrow = arrow(ends = "both", angle = 20), length = unit(0.2, "cm")) +
+  geom_hline(aes(yintercept = 14.94), linetype = 2, linewidth = 0.3, color = 'gray') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, vjust = 1, size = 10))
+plot_1
+```
+
+### Animated Bar Graph
+```{r,fig.height=7, fig.width=9}
+summary1$Mean_Spending_Amt <- as.numeric(summary1$Mean_Spending_Amt)
+summary1$Gift_Type <- factor(summary1$Gift_Type, 
+                             levels = summary1$Gift_Type[order(summary1$Mean_Spending_Amt)])
+
+# Create the animated plot
+plot_1_animated <- ggplot(summary1, aes(x = Gift_Type, y = Mean_Spending_Amt, fill = Mean_Spending_Amt)) +  
+  geom_bar(stat = "identity") +
+  scale_fill_gradient(low = "#FFE6F2", high = "#B3005E", name = "Mean Spending Amount") +  
+  labs(
+    title = "Valentine's Day Spending by Category",
+    x = "Gift Type",
+    y = "Mean Spending Amount ($)"
+  ) +
+  scale_x_discrete(labels = c(
+    "Jewelry" = "Jewelry", 
+    "EveningOut" = "Evening Out", 
+    "Clothing" = "Clothing", 
+    "Flowers" = "Flowers", 
+    "Candy" = "Candy", 
+    "GiftCards" = "Gift Cards", 
+    "GreetingCards" = "Greeting Cards"
+  )) +
+  geom_text(aes(label = round(Mean_Spending_Amt, 1), y = Mean_Spending_Amt + 1), size = 4) + 
+  geom_text(aes(label = "♥", y = Mean_Spending_Amt + 1), vjust = 1.6, size = 15, color = "white") + 
+  transition_states(Gift_Type, transition_length = 2, state_length = 1) +
+  enter_grow() +
+  shadow_mark(alpha = 0.5, size = 0.5) +  
+  annotate("segment", x = 5.4, xend = 5.4, y = 14.96, yend = 27.3, 
+           colour = "pink2", size = 2, alpha = 0.6, arrow = arrow(ends = "both", angle = 20), length = unit(0.2, "cm")) +
+  geom_hline(aes(yintercept = 14.94), linetype = 2, linewidth = 0.3, color = 'gray') +
+  theme_minimal() 
+
+anim_save("plot_1_animated.gif", animate(plot_1_animated, 
+                                         renderer = gifski_renderer(),
+                                         duration = 15, 
+                                         fps = 20,
+                                         end_pause = 20 ))
+include_graphics("plot_1_animated.gif")
+```
+
+
+## *2. Different ages and their Valentine's Day Consumption*
+<a id="spending-by-age-plot"></a>
+To find out how age affects Valentine's Day gift buying, we use a scatter plot of `Age` against the percentage of respondents who buy each gift. It is coloured by `Gift Type` to provide us with a better understanding of how different age groups spend on the different gifts and the amounts that they do spend. To make it easier to compare, the plots are semi-transparent to allow us to better compare any overlapping points. (Go to [2. Different ages and their Valentine's Day Consumption](#spending-by-age) for analysis of the plot.)
+
+```{r}
+ga_cleaned <- ga_clean %>%
+  mutate(Gift_Type = recode(Gift_Type, !!!gift_labels))
+
+plot_2 = ggplot(ga_cleaned, aes(x = Age, y = Pct_Buying)) +
+  geom_text(aes(label = "♥", color = Gift_Type), size = 5, alpha = 0.5) +
+  labs(x = "Age (Years)", y = "% of Respondents Buying", color = "Gift Type", title = "Share of Respondents Buying Each Gift Type, by Age") +
+  theme_minimal()+
+  theme(legend.key = element_rect(fill = NA, color = NA,),
+    legend.text = element_markdown()) +
+  ylim(10, 85)
+
+ggplotly(plot_2)
+```
+
+## *3. Change in Valentine's Day Gift Preferences Over Time* {.tabset}
+<a id="changes-over-time-plot"></a>
+To find out how consumers' gift preferences have evolved over the years, we plot the average spendings on each gift type against time (2010-2022). In this plot, the gift types "Greeting Cards" and "Flowers" were excluded as they did not show significant variations over time. (Go to [3. Change in Valentine's Day Gift Preferences Over Time](#changes-over-time) for analysis of the plot.)
+
+### Fixed Plotly Line Graph
+
+```{r,fig.height=5, fig.width=8}
+plot3 = hs_clean %>% 
+  filter(Gift_Type!='GreetingCards', Gift_Type!='Flowers')%>%
+  mutate(Gift_Type = recode(Gift_Type, !!!gift_labels))
+
+
+plot3_text = plot3 %>% filter(Year==2022)
+
+plot3_gg = ggplot(plot3,aes(x=Year,y=Avg_Amt,color=Gift_Type)) + 
+  geom_vline(aes(xintercept=2021), linetype=2, linewidth=0.3, color='gray60') +
+  geom_vline(aes(xintercept=2020), linetype=2, linewidth=0.3, color='gray60') +
+  geom_text(aes(label = "♥"), size = 6, show.legend = FALSE) +
+  geom_line(linewidth=1,show.legend=FALSE) + 
+  geom_text(data=plot3_text,aes(label=c('Candy','Jewelry','Evening Out','Clothing','Gift Cards')), hjust=0, nudge_x=1.5, size=3.5, show.legend = FALSE, color='black') +
+  scale_x_continuous(breaks=seq(2010, 2022, by=1), limits=c(2010,2024)) +
+  labs(title='Average Amount Spent on Gift Types Over Time',y='Average Amount Spent ($)', color='Gift Type') +
+  theme_minimal() 
+
+ggplotly(plot3_gg) 
+```
+
+### Animated Line Graph 
+
+```{r}
+# with gganimate: 
+plot3_temp = ggplot(plot3,aes(x=Year,y=Avg_Amt,color=Gift_Type)) + 
+  geom_text(aes(label = "♥"), size = 6, show.legend = FALSE) +
+  geom_line(linewidth=1) + 
+  annotate("text", x = 2023.5, y = plot3_text$Avg_Amt[plot3_text$Year == 2022], 
+           label = c('Candy','Jewelry','Evening Out','Clothing','Gift Cards'), 
+           hjust = 0.3, size = 2.5, color = 'black') +
+  scale_x_continuous(breaks=seq(2010, 2022, by=1), limits=c(2010,2024)) +
+  labs(title='Average Amount Spent on Gift Types Over Time',y='Average Amount Spent ($)', color='Gift Type') +
+  annotate("rect", xmin=2019.5, xmax=2021.5, ymin=10 , ymax=45, alpha=0.2, color="pink", fill="pink") +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5), 
+    axis.title = element_text(size = 14, face = "bold"),               
+    axis.text = element_text(size = 8),                               
+    legend.title = element_text(size = 12),                            
+    legend.text = element_text(size = 10)                              
+  ) +
+  transition_reveal(Year)
+
+anim_save("plot3_temp.gif", animate(plot3_temp, 
+                                    renderer = gifski_renderer(),
+                                    duration= 10,
+                                    fps =20,
+                                    end_pause = 20))
+
+include_graphics("plot3_temp.gif")
+```
+ 
+# **Discussion**
+
+## *Overall Patterns*
+
+<a id="spending-by-category"></a>
+**1. Valentine's Day Spending by Category** </br>
+The plot shows that the **most** popular gift types by far are **Jewelry** and **Evening Out**, as we can see in the jump between the average amount spent for Clothing and [an] Evening Out. After that, Clothing and Flowers are rather close to each other, with people spending more on Clothing on average by $0.29. This is followed by Candy and Gift Cards, with the gift that people spend the **least** on overall being **Greeting Cards**. The reason for the amount spent on Jewelry being so high might be because Jewelry can be significantly more expensive than the gifts it is being compared to, especially if the Jewelry is made of rare or precious metals. This is the case with an Evening Out too, as dining and transport can come together to make a hefty bill. That might be the reason why the average amount spent on them is so much higher than the other gifts. However, it makes sense that these two categories are the ones with the highest average spending too, as spending quality time with your partner and/or giving a valuable gift as a token of your love are important to people who want to celebrate a day dedicated to love. On the other hand, Greeting Cards being the lowest is not surprising, as people might like to receive or give personalised gifts to their loved ones during an occasion to celebrate love, and Greeting Cards might feel too impersonal. 
+
+(Go to [1. Valentine's Day Spending by Category](#spending-by-category-plot) for visualisation of the plot)
+
+
+<br/>
+<a id="spending-by-age"></a>
+**2. Different ages and their Valentine's Day Consumption**</br>
+**Candy** remains the **most commonly bought gift** for every age group up to 64 years. Those aged 65 and above are most likely to buy Greeting Cards (44%), narrowly followed by Candy (42%). Greeting Cards are the only gift type whose popularity **rises with age** (from 33% among 18–24 year olds to 44% among those 65+). The share of people buying Flowers, Clothing and Evenings Out **decreases with age**, with Evenings Out dipping between 35 to 44 years, an age when many adults are balancing childcare and work commitments. The share buying Gift Cards remains **largely constant** (19–23%). Jewelry follows a similar downward trend, from about a third of 18–34 year olds to just 8% of those aged 65 and above. Overall, the share of people buying the most popular gifts falls as age increases, and so does the share who spend money celebrating at all (from 51% of 18–24 year olds to 13% of those 65+). This may reflect a shift in how couples view Valentine's Day as a marker of their relationship, away from spending as a form of expressing love.
+
+(Go to [2. Different ages and their Valentine's Day Consumption](#spending-by-age-plot) for visualisation of the plot)
+
+<br/>
+<a id="changes-over-time"></a>
+**3. Change in Valentine's Day Gift Preferences Over Time** </br>
+The average amount on spent on all gift types show an **overall increasing trend from 2010 to 2022**, possibly due to a combination of factors, including inflation and the increase in spending power of Americans over time. Note that these figures are in nominal dollars and are not adjusted for inflation, so part of this increase does not reflect real growth in spending. A significant spike in the average amount spent across all gift types was observed in **2020**, led by Jewelry (+$11.31 from 2019). Valentine's Day 2020 took place in mid-February, before COVID-19 lockdowns began in the United States, so this spike reflects **pre-pandemic** consumer spending rather than the effects of the pandemic. Most gift types then **dropped in 2021**, the first Valentine's Day during the pandemic. The drop was sharpest for the higher-cost, experience-based categories: **'Jewelry'** fell by $10.94 and **'Evening Out'** by $9.39, consistent with restrictions on dining out and social gatherings at the time. In contrast, **'Gift Cards'** was the only gift type that increased that year (+$1.46). This suggests that during the pandemic, consumers became more prudent with expensive gifts and shifted towards practical options like gift cards, which could also be used for online shopping or delivery.
+
+(Go to [3. Change in Valentine's Day Gift Preferences Over Time](#changes-over-time-plot) for visualisation of the plot)
+
+
+## *Primary Insights*
+<br/>
+**Insight 1: Gift type preferences could be driven by symbolic and practical value**
+
+- **Jewelry** and **Evenings out** are **top spending categories** due to their association with emotional and relational value. Jewelry often symbolizes a significant token of love, while shared experiences like dining and outings foster emotional connections. These high spending categories reflect the symbolic value of gifts. We also note that these categories may be higher in spending due to their naturally higher associated costs.
+- Greeting cards, being less personal, are a low-spending category, as consumers prioritize customized or sentimental gifts over generic options. This suggests that **personalized or meaningful gifts are more valued**, shaping a preference against relatively impersonal options like cards.
+- As such, retail companies should still focus on marketing pricier gifts such as Jewelry as price might be associated with consumers' perception of significance and degree of expression of love. F&B companies can also continue to make an effort in curating special, enjoyable romantic dining experiences as Evenings Out is also a popular spending category. Meanwhile, retail companies selling the other gift types could potentially find methods to make these gifts more unique and meaningful such as offering personalisation services to counter the perception of them being impersonal.
+
+<br/>
+**Insight 2: Age influences the type of gift & amount of spending**
+
+- Adults aged 18–34 are the **most likely to buy high-value gifts**, especially **Jewelry** (about a third of respondents in both groups), likely due to lifestyle factors such as dating or forming relationships, combined with growing disposable income among those who have started working. The share buying these gifts then decreases with age, aligning with changes in lifestyle priorities and financial responsibilities.
+- Consumers over 65 years tend to choose more modest gift options, such as **Greeting Cards** and **Candy**, suggesting that Valentine’s Day gifting shifts towards simple expressions of affection, rather than higher expenditure, as age increases. This trend points to a broader shift in the perceived importance of material spending on Valentine’s Day.
+- From plot 1, there is a concern that the higher associated costs of Jewelry and Evenings Out may not accurately depict their popularity in terms of volume. However, plot 2 and this insight indeed shows that these big-ticket items are still popular among the younger/middle age groups, who are most likely productive members of the economy that earn sufficient wages to afford these gifts. 
+- As such, retail companies can continue to market these high-value gifts to people during Valentine's Day and potentially shift their focus more onto the younger/middle age groups who are more willing and able to purchase these goods. Companies that sell the more affordable gift types could either find ways to sell their products **together** with bigger ticket items, and also market them to the more senior age groups who are more attracted to the simpler expressions of affection.
+
+<br/>
+**Insight 3: Economic conditions can influence spending trends over time**
+
+- The general increase in spending from 2010 to 2022 likely reflects economic factors such as inflation and rising consumer incomes. This indicates that while spending patterns are driven by preferences, they are also strongly shaped by economic conditions, reinforcing how external factors influence holiday expenditure trends.
+- The COVID-19 pandemic brought about significant shifts in Valentine’s Day spending patterns. After a record pre-pandemic high in 2020, spending in 2021 fell most sharply for Jewelry and Evenings Out, while Gift Cards grew. This highlights how external disruptions, through both economic uncertainty and restrictions on going out, can shift consumers from luxury and experience-based gifts towards practical ones.
+
+<br/> 
+**Conclusion:**
+
+Consumer demographics and preferences shape Valentine’s Day spending through a complex interplay of age, economic conditions and symbolic value. Younger consumers are more likely to buy high-value gifts, whereas older consumers prefer modest, traditional gifts. Economic conditions, such as inflation and external disruptions like COVID-19, can significantly influence spending behavior, with consumers shifting from luxury to practical gift choices in response to financial uncertainty. These findings underscore how both individual and external factors can influence consumers' behavior on Valentine’s Day.
+
+With this, retail companies need to focus on 2 areas to maintain profitability during the season of love. Firstly they need to continue to gather relevant data to observe consumer behaviour to target consumer preferences. Secondly, they have to keep up to date with current affairs and make sure their business model remains flexible, so that they can pivot and flow with changing preferences when economic, external conditions arise.
+
+# **References**
+Bookdown. (2024). R Markdown cookbook. Bookdown. https://bookdown.org/yihui/rmarkdown-cookbook/
+
+gganimate. (2024). gganimate: An R package for animated data visualizations. gganimate. https://gganimate.com/
+
+gganimate. (2024). transition_reveal | gganimate documentation. gganimate. https://gganimate.com/reference/transition_reveal.html
+
+GitHub. (2024, February 13). TidyTuesday Valentine's Day consumption data [Data set]. GitHub. https://github.com/rfordatascience/tidytuesday/blob/master/data/2024/2024-02-13/readme.md
+
+Holtzy, T. (2024). Pimp my R markdown. Holtzy. https://holtzy.github.io/Pimp-my-rmd/
+
+Lewis, S. (2024, February 13). Analyzing Valentine’s Day spending trends: A TidyTuesday analysis. Syd Lewis Blog. https://www.sydlewis.com/blog/2024-02-13-tidytuesday-vday/
+
+Ooms, J. (2024). emojifont: Use emojis in R. CRAN. https://cran.r-project.org/web/packages/emojifont/vignettes/emojifont.html
+
+Posit. (2024). R Markdown tips & tricks: Looks better, works better. Posit Blog. https://posit.co/blog/r-markdown-tips-tricks-4-looks-better-works-better/
+
+R Graph Gallery. (2024). Add annotations on ggplot2 chart. The R Graph Gallery. https://r-graph-gallery.com/233-add-annotations-on-ggplot2-chart.html
+
+Rany. (2024). R Markdown themes: A guide. RPubs. https://rpubs.com/ranydc/rmarkdown_themes
+
+RStudio. (2024). DT: Interactive data tables. RStudio. https://rstudio.github.io/DT/
